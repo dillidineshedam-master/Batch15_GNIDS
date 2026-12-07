@@ -1,4 +1,4 @@
-# Fed-GNIDS: Byzantine-Robust Federated Spatial-Temporal Graph Neural Networks for Line-Rate Intrusion Detection at the Edge
+# Fed-GNIDS: Federated Spatial-Temporal GNN for Privacy-Preserving Network Intrusion Detection Using ACS Algorithm
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![Framework: PyTorch](https://img.shields.io/badge/Framework-PyTorch%20%7C%20PyG-ee4c2c.svg)](https://pytorch.org/)
@@ -179,7 +179,7 @@ streamlit run dashboard/app.py
 If you find this work useful in your research, cite:
 ```bibtex
 @inproceedings{edam2026fedgnids,
-  title={Fed-GNIDS: Byzantine-Robust Federated Spatial-Temporal Graph Neural Networks for Line-Rate Intrusion Detection at the Edge},
+  title={Fed-GNIDS: Federated Spatial-Temporal GNN for Privacy-Preserving Network Intrusion Detection Using ACS Algorithm},
   author={Edam, Dilli Dinesh and Babu, D Mahesh and Praveen, G and Premchand, B and Kumar, Dasari Kushvanth and Niranjan, K},
   booktitle={Proceedings of the IEEE Conference on Communications and Network Security},
   year={2026}
