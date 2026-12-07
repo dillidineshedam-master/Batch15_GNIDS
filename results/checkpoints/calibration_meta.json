@@ -1,0 +1,12 @@
+{
+  "theta_val_youden": 0.523,
+  "tau_val_unsup": 0.03425,
+  "dp_clip": 5.0,
+  "dp_sigma": 0.005,
+  "dp_delta": 1e-05,
+  "dp_epsilon": 240011.51,
+  "rounds": 6,
+  "local_epochs": 3,
+  "lr": 0.003,
+  "seed": 42
+}
