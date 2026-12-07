@@ -1,5 +1,5 @@
-Architecture Configuration,ROC-AUC,Accuracy,Recall,F1-Score,Analytical Finding
-Full Fed-GNIDS (GATv2 + GRU + DP),0.962,91.14%,98.06%,0.9377,Optimal spatial-temporal baseline
-w/o Temporal Recurrence (Spatial GATv2 Only),0.9106,83.32%,85.61%,0.8395,Recall drops by -12.45% without flow memory
-w/o Dynamic Attention (Static GCN + GRU),0.9209,85.71%,89.94%,0.8723,Static graphs miss dynamic edge relationships
-w/o Differential Privacy (No Norm Clipping),0.95,89.29%,95.96%,0.9182,Susceptible to gradient inversion leakage
+Configuration,Accuracy,Precision,Recall,F1-Score,ROC-AUC
+Full Fed-GNIDS (GATv2 + GRU + DP),0.8647083333333333,0.9053602023333606,0.8417020631067961,0.8723713690499587,0.9517914693195447
+w/o Temporal Recurrence (Spatial GATv2 Only),0.803375,0.7375540214401975,0.9967384708737864,0.8477791038998742,0.9425683303423641
+w/o Dynamic Attention (Static GCN + GRU),0.814875,0.7709043575280481,0.9433404126213593,0.8484497049493468,0.9424306882984396
+w/o Differential Privacy (No Clip/Noise),0.8652083333333334,0.845811609315259,0.9228610436893204,0.8826580579636548,0.9643150159093236

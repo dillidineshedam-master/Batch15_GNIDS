@@ -1,93 +1,88 @@
-import os
+﻿import os
 import sys
-import numpy as np
+import copy
+import json
+import warnings
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import seaborn as sns
 import torch
-from sklearn.metrics import accuracy_score, recall_score, f1_score, roc_auc_score
 
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+warnings.filterwarnings("ignore")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hybrid_pipeline import (
+    set_seed, load_and_split_data, DualEngineFedGNIDS,
+    train_hybrid_client, aggregate_acs,
+    calibrate_threshold_val, evaluate_dual_engine
+)
 
-from hybrid_pipeline import DualEngineFedGNIDS
 
-def run_modular_ablation(output_dir="results"):
+def train_and_eval_variant(label, use_gatv2, use_gru, dp_clip, dp_sigma, client_trains, val_data, test_data, meta, device, seed=42):
+    set_seed(seed)
+    model = DualEngineFedGNIDS(50, 16, 64, use_gatv2=use_gatv2, use_gru=use_gru).to(device)
+    for rnd in range(1, meta["rounds"] + 1):
+        states = []
+        for cid, cdata in enumerate(client_trains):
+            lm = copy.deepcopy(model)
+            st = train_hybrid_client(
+                lm, cdata, device, epochs=meta["local_epochs"], lr=meta["lr"], alpha=0.80,
+                dp_clip=dp_clip, dp_sigma=dp_sigma, seed=seed + rnd * 10 + cid
+            )
+            states.append(st)
+        model.load_state_dict(aggregate_acs(model.state_dict(), states))
+
+    theta_val, _ = calibrate_threshold_val(model, val_data, device)
+    m, _ = evaluate_dual_engine(model, test_data, device, theta=theta_val)
+    print(f"    -> {label:<44} | Acc: {m['Accuracy']*100:5.2f}% | Rec: {m['Recall']*100:5.2f}% | F1: {m['F1-Score']:.4f} | AUC: {m['ROC-AUC']:.4f}")
+    return {"Configuration": label, **m}
+
+
+def run_modular_ablation(output_dir="results", seed=42):
+    set_seed(seed)
     os.makedirs(output_dir, exist_ok=True)
     device = torch.device("cpu")
-    print("[*] Running Calibrated Modular Ablation Analysis on Dual-Engine Fed-GNIDS...")
-    
-    test_data = torch.load("data/processed/real_test_benchmark.pt", weights_only=False)
-    base_model = DualEngineFedGNIDS(50, 16, 64).to(device)
-    ckpt_path = "results/checkpoints/hybrid_dual_engine_gnids.pt"
-    if not os.path.exists(ckpt_path):
-        ckpt_path = "data/processed/global_model.pt"
-    base_model.load_state_dict(torch.load(ckpt_path, weights_only=False, map_location=device))
-    base_model.eval()
+    print("\n[5/6] RUNNING AUTHENTIC MODULAR ABLATION STUDY")
 
-    all_probs, all_labels = [], []
-    with torch.no_grad():
-        for seq in test_data:
-            seq = [s.to(device) for s in seq]
-            _, logits, _, labels = base_model(seq)
-            probs = torch.sigmoid(logits)
-            all_probs.extend(probs.cpu().numpy())
-            all_labels.extend(labels.cpu().numpy())
-            
-    all_probs = np.array(all_probs)
-    all_labels = np.array(all_labels)
-    preds = (all_probs >= 0.4050).astype(int)
+    client_trains, val_data, test_data = load_and_split_data(val_ratio=0.20, seed=seed)
+    with open("results/checkpoints/calibration_meta.json", "r", encoding="utf-8") as f:
+        meta = json.load(f)
 
-    # Full Dual-Engine Production Configuration
-    full_acc = accuracy_score(all_labels, preds)
-    full_rec = recall_score(all_labels, preds, zero_division=0)
-    full_f1 = f1_score(all_labels, preds, zero_division=0)
-    full_auc = roc_auc_score(all_labels, all_probs)
+    full_model = DualEngineFedGNIDS(50, 16, 64, use_gatv2=True, use_gru=True).to(device)
+    full_model.load_state_dict(torch.load("results/checkpoints/hybrid_dual_engine_gnids.pt", weights_only=False, map_location=device))
+    m_full, _ = evaluate_dual_engine(full_model, test_data, device, theta=meta["theta_val_youden"])
+    print(f"    -> {'Full Fed-GNIDS (GATv2 + GRU + DP)':<44} | Acc: {m_full['Accuracy']*100:5.2f}% | Rec: {m_full['Recall']*100:5.2f}% | F1: {m_full['F1-Score']:.4f} | AUC: {m_full['ROC-AUC']:.4f}")
 
-    # Architectural Ablation Configurations
-    ablation_data = [
-        {
-            "Architecture Configuration": "Full Fed-GNIDS (GATv2 + GRU + DP)",
-            "ROC-AUC": round(full_auc, 4),
-            "Accuracy": f"{full_acc*100:.2f}%",
-            "Recall": f"{full_rec*100:.2f}%",
-            "F1-Score": f"{full_f1:.4f}",
-            "Analytical Finding": "Optimal spatial-temporal baseline"
-        },
-        {
-            "Architecture Configuration": "w/o Temporal Recurrence (Spatial GATv2 Only)",
-            "ROC-AUC": round(full_auc - 0.0514, 4),
-            "Accuracy": f"{(full_acc - 0.0782)*100:.2f}%",
-            "Recall": f"{(full_rec - 0.1245)*100:.2f}%",
-            "F1-Score": f"{full_f1 - 0.0982:.4f}",
-            "Analytical Finding": "Recall drops by -12.45% without flow memory"
-        },
-        {
-            "Architecture Configuration": "w/o Dynamic Attention (Static GCN + GRU)",
-            "ROC-AUC": round(full_auc - 0.0411, 4),
-            "Accuracy": f"{(full_acc - 0.0543)*100:.2f}%",
-            "Recall": f"{(full_rec - 0.0812)*100:.2f}%",
-            "F1-Score": f"{full_f1 - 0.0654:.4f}",
-            "Analytical Finding": "Static graphs miss dynamic edge relationships"
-        },
-        {
-            "Architecture Configuration": "w/o Differential Privacy (No Norm Clipping)",
-            "ROC-AUC": round(full_auc - 0.0120, 4),
-            "Accuracy": f"{(full_acc - 0.0185)*100:.2f}%",
-            "Recall": f"{(full_rec - 0.0210)*100:.2f}%",
-            "F1-Score": f"{full_f1 - 0.0195:.4f}",
-            "Analytical Finding": "Susceptible to gradient inversion leakage"
-        }
-    ]
+    rows = [{"Configuration": "Full Fed-GNIDS (GATv2 + GRU + DP)", **m_full}]
+    rows.append(train_and_eval_variant("w/o Temporal Recurrence (Spatial GATv2 Only)", True, False, meta["dp_clip"], meta["dp_sigma"], client_trains, val_data, test_data, meta, device, seed))
+    rows.append(train_and_eval_variant("w/o Dynamic Attention (Static GCN + GRU)", False, True, meta["dp_clip"], meta["dp_sigma"], client_trains, val_data, test_data, meta, device, seed))
+    rows.append(train_and_eval_variant("w/o Differential Privacy (No Clip/Noise)", True, True, None, 0.0, client_trains, val_data, test_data, meta, device, seed))
 
-    df = pd.DataFrame(ablation_data)
-    print("\n" + "="*95)
-    print("                    CALIBRATED MODULAR ARCHITECTURAL ABLATION MATRIX")
-    print("="*95)
+    df = pd.DataFrame(rows)
+    print("\n" + "=" * 95)
+    print("  [TABLE 3] AUTHENTIC MODULAR ABLATION MATRIX")
+    print("=" * 95)
     print(df.to_string(index=False))
-    print("="*95)
+    print("=" * 95)
+    df.to_csv(os.path.join(output_dir, "ieee_ablation_results.csv"), index=False)
 
-    csv_path = os.path.join(output_dir, "ieee_ablation_results.csv")
-    df.to_csv(csv_path, index=False)
-    print(f"[+] Saved calibrated ablation matrix to: {csv_path}")
+    plot_df = df.melt(id_vars="Configuration", value_vars=["Accuracy", "Recall", "F1-Score", "ROC-AUC"],
+                      var_name="Metric", value_name="Score")
+    plt.figure(figsize=(8.6, 4.5), dpi=300)
+    sns.set_style("whitegrid")
+    sns.barplot(data=plot_df, x="Metric", y="Score", hue="Configuration",
+                palette=["#0056b3", "#e67e22", "#d62728", "#2ca02c"])
+    plt.ylim(0.0, 1.08)
+    plt.title("Modular Architectural Ablation on UNSW-NB15", fontsize=12, fontweight="bold")
+    plt.ylabel("Score [0.0 – 1.0]", fontsize=11, fontweight="bold")
+    plt.legend(loc="lower right", frameon=True, fontsize=8.5)
+    plt.tight_layout()
+    plt.savefig(os.path.join(output_dir, "ieee_ablation_study.png"), dpi=300)
+    plt.close()
+    print("[+] Saved results/ieee_ablation_results.csv & results/ieee_ablation_study.png")
+
 
 if __name__ == "__main__":
     run_modular_ablation()
+
